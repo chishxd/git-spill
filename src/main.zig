@@ -7,6 +7,15 @@ const Commit = struct {
     message: []const u8,
 };
 
+const AuthorStats = struct {
+    commit_count: usize = 0,
+    late_night_commits: usize = 0,
+    weekend_commits: usize = 0,
+    total_message_len: usize = 0,
+    longest_message_len: usize = 0,
+    longest_message: []const u8 = "",
+};
+
 //Get Raw Git Logs
 fn getRawCommitLogs(allocator: std.mem.Allocator, io: std.Io) ![]const u8 {
 
@@ -68,28 +77,87 @@ fn parseGitCommits(allocator: std.mem.Allocator, raw_logs: []const u8) ![]Commit
 }
 
 //Crafting Achievements
-fn spill(commits: []const Commit) void {
+fn spill(allocator: std.mem.Allocator, commits: []const Commit) !void {
     std.debug.print("Spilled on total {d} commits.\n", .{commits.len});
+
+    var author_map: std.StringHashMap(AuthorStats) = .init(allocator);
+    defer author_map.deinit();
 
     if (commits.len == 0) return;
 
-    //Let's add a small example achievement for now
-
-    var longest_commit: []const u8 = "";
-    var novelist: []const u8 = "Nobody";
-
     for (commits) |commit| {
-        if (commit.message.len > longest_commit.len) {
-            longest_commit = commit.message;
-            novelist = commit.author;
+        const epoch_seconds = std.time.epoch.EpochSeconds{ .secs = @intCast(commit.timestamp) };
+
+        const days_secs = epoch_seconds.getDaySeconds();
+        const hours = days_secs.getHoursIntoDay();
+
+        const epoch_day: std.time.epoch.EpochDay = epoch_seconds.getEpochDay();
+        const day_of_week = @mod(epoch_day.day + 4, 7);
+
+        const gop = try author_map.getOrPut(commit.author);
+        if (!gop.found_existing) {
+            gop.value_ptr.* = .{};
+        }
+
+        const stats = gop.value_ptr;
+        stats.commit_count += 1;
+        stats.total_message_len += commit.message.len;
+
+        if (commit.message.len > stats.longest_message_len) {
+            stats.longest_message_len = commit.message.len;
+            stats.longest_message = commit.message;
+        }
+        if (hours >= 0 and hours <= 4) {
+            stats.late_night_commits += 1;
+        }
+
+        if (day_of_week == 6 or day_of_week == 0) {
+            stats.weekend_commits += 1;
         }
     }
 
-    std.debug.print("\n=== Achievements ===\n", .{});
-    std.debug.print("*[The Novelist]* Earned by {s} with:\n {s} ({d} characters)\n", .{ novelist, longest_commit, longest_commit.len });
+    // We will evalute the hashmap now.. yeah ik I should refactor it.. But atleast I could get something working right now..
+    // refactoring zig is less painful than Rust
 
-    //TODO: Add more achievements later
+    var mvp_name: []const u8 = "Nobody";
+    var max_count: usize = 0;
 
+    var vampire_name: []const u8 = "Nobody";
+    var max_night_count: usize = 0;
+
+    var weeknd_name: []const u8 = "Nobody";
+    var max_weeknd: usize = 0;
+
+    var novelist_name: []const u8 = "Nobody";
+    var longest_msg: []const u8 = "";
+
+    var iterator = author_map.iterator();
+    while (iterator.next()) |entry| {
+        const author = entry.key_ptr.*;
+        const stats = entry.value_ptr.*;
+
+        if (stats.commit_count > max_count) {
+            max_count = stats.commit_count;
+            mvp_name = author;
+        }
+
+        if (stats.late_night_commits > max_night_count) {
+            max_night_count = stats.late_night_commits;
+            vampire_name = author;
+        }
+
+        if (stats.weekend_commits > max_weeknd) {
+            max_weeknd = stats.weekend_commits;
+            weeknd_name = author;
+        }
+
+        if (stats.longest_message.len > longest_msg.len) {
+            longest_msg = stats.longest_message;
+            novelist_name = author;
+        }
+    }
+
+    std.debug.print("MVP: [{s}]\nVampire: {s}\nWeekend Warrior: {s}\nNovelist: {s}\n", .{ mvp_name, vampire_name, weeknd_name, novelist_name });
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -103,5 +171,5 @@ pub fn main(init: std.process.Init) !void {
     const commits = try parseGitCommits(alloc, raw_logs);
     defer alloc.free(commits);
 
-    spill(commits);
+    try spill(alloc, commits);
 }
