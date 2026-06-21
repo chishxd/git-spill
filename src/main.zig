@@ -9,7 +9,15 @@ const Commit = struct {
 
 //Get Raw Git Logs
 fn getRawCommitLogs(allocator: std.mem.Allocator, io: std.Io) ![]const u8 {
-    const argv: []const []const u8 = &[_][]const u8{ "git", "log", "--pretty=format:%h|%an|%at|%s" };
+
+    //Don't be afraid of this field... it's not so pretty to humans but pretty for parsing idea for regex
+    //so as I was using \n as separator for different commits and | for different fields, i will just replace it with
+    //%x1e for different commits and %x1f for different fields..
+    //I am doing this because I would need to parse whole bodies of commit messages with newlines and maybe | too..
+    //and the %s in old command only shows subject... not subject + body
+    //so %h is hash, then %x1f(field) then %an for author name, another %x1f and simmilarly %at standing for timestamp for the commit
+    //and finally, the B, raw body (unwrapped subject and body)... finally to mark end of this entry, we added %x1e
+    const argv: []const []const u8 = &[_][]const u8{ "git", "log", "--pretty=format:%h%x1f%an%x1f%at%x1f%B%x1e" };
     const result: std.process.RunResult = try std.process.run(allocator, io, .{ .argv = argv });
 
     errdefer allocator.free(result.stdout);
@@ -32,13 +40,14 @@ fn parseGitCommits(allocator: std.mem.Allocator, raw_logs: []const u8) ![]Commit
     var commit_list: std.ArrayList(Commit) = .empty;
     errdefer commit_list.deinit(allocator);
 
-    var lines = std.mem.splitScalar(u8, raw_logs, '\n');
+    var commits_iter = std.mem.splitScalar(u8, raw_logs, 0x1e);
 
-    while (lines.next()) |line| {
-        if (line.len == 0) {
+    while (commits_iter.next()) |commit_block| {
+        const trimmed = std.mem.trim(u8, commit_block, " \t\r\n");
+        if (trimmed.len == 0) {
             continue;
         }
-        var fields = std.mem.splitScalar(u8, line, '|');
+        var fields = std.mem.splitScalar(u8, trimmed, 0x1f);
 
         const hash = fields.next() orelse "unknown";
         const author = fields.next() orelse "unknown";
@@ -53,8 +62,9 @@ fn parseGitCommits(allocator: std.mem.Allocator, raw_logs: []const u8) ![]Commit
             .timestamp = timestamp,
             .message = message,
         });
-        return try commit_list.toOwnedSlice(allocator);
     }
+
+    return try commit_list.toOwnedSlice(allocator);
 }
 
 //Crafting Achievements
@@ -76,7 +86,7 @@ fn spill(commits: []const Commit) void {
     }
 
     std.debug.print("\n=== Achievements ===\n", .{});
-    std.debug.print("*[The Novelist]* Earned by {s} with: \"{s}\" ({d} characters)\n", .{ novelist, longest_commit, longest_commit.len });
+    std.debug.print("*[The Novelist]* Earned by {s} with:\n {s} ({d} characters)\n", .{ novelist, longest_commit, longest_commit.len });
 
     //TODO: Add more achievements later
 
@@ -87,39 +97,11 @@ pub fn main(init: std.process.Init) !void {
 
     const alloc: std.mem.Allocator = init.arena.allocator();
 
-    const argv: []const []const u8 = &[_][]const u8{ "git", "log", "--pretty=format:%h|%an|%at|%s" };
-    const result: std.process.RunResult = try std.process.run(alloc, io, .{ .argv = argv });
+    const raw_logs = try getRawCommitLogs(alloc, io);
+    defer alloc.free(raw_logs);
 
-    defer alloc.free(result.stdout);
-    defer alloc.free(result.stderr);
+    const commits = try parseGitCommits(alloc, raw_logs);
+    defer alloc.free(commits);
 
-    switch (result.term) {
-        .exited => |code| {
-            if (code == 0) {
-                var lines = std.mem.splitScalar(u8, result.stdout, '\n');
-                var commit_idx: usize = 0;
-
-                while (lines.next()) |line| {
-                    if (line.len == 0) {
-                        continue;
-                    }
-
-                    var fields = std.mem.splitScalar(u8, line, '|');
-
-                    const hash = fields.next() orelse "unknown";
-                    const author = fields.next() orelse "unknown";
-                    const timestamp = fields.next() orelse "unknown";
-                    const message = fields.next() orelse "unknown";
-
-                    std.debug.print("Commit [{d}]:\n Hash: {s}\n Authot: {s}\n Time: {s}\n Msg: {s}\n", .{ commit_idx, hash, author, timestamp, message });
-                    commit_idx += 1;
-                }
-            } else {
-                std.debug.print("Git exited with error code {d}:\n{s}", .{ code, result.stderr });
-            }
-        },
-        else => {
-            std.debug.print("Git process terminated unexpectedly.\n", .{});
-        },
-    }
+    spill(commits);
 }
