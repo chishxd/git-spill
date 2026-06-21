@@ -1,12 +1,26 @@
 const std = @import("std");
 
 pub fn main(init: std.process.Init) !void {
-    const min = init.minimal;
-    const alloc = init.arena.allocator();
+    const io: std.Io = init.io;
 
-    const args = try min.args.toSlice(alloc);
+    const alloc: std.mem.Allocator = init.arena.allocator();
 
-    for (args, 0..) |arg, i| {
-        std.log.info("arg[{d}]: {s}", .{ i, arg });
+    const argv: []const []const u8 = &[_][]const u8{ "git", "log", "--oneline" };
+    const result: std.process.RunResult = try std.process.run(alloc, io, .{ .argv = argv });
+
+    defer alloc.free(result.stdout);
+    defer alloc.free(result.stderr);
+
+    switch (result.term) {
+        .exited => |code| {
+            if (code == 0) {
+                std.debug.print("--- Git Spill stdout ---\n{s}", .{result.stdout});
+            } else {
+                std.debug.print("Git exited with error code {d}:\n{s}", .{ code, result.stderr });
+            }
+        },
+        else => {
+            std.debug.print("Git process terminated unexpectedly.\n", .{});
+        },
     }
 }
