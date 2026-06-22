@@ -159,7 +159,22 @@ fn spill(author_map: std.StringHashMap(AuthorStats)) !void {
         }
     }
 
-    std.debug.print("MVP: [{s}]\nVampire: {s}\nWeekend Warrior: {s}\nNovelist: {s}\n", .{ mvp_name, vampire_name, weeknd_name, novelist_name });
+    std.debug.print(
+        \\
+        \\ REPO AWARDS
+        \\──────────────────────────────────────────────────
+        \\  MVP             : {s} ({d} commits)
+        \\  Vampire         : {s} ({d} late-night commits)
+        \\  Weekend Warrior : {s} ({d} weekend commits)
+        \\  Novelist        : {s} ({d} chars longest message)
+        \\
+        \\
+    , .{
+        mvp_name,      max_count,
+        vampire_name,  max_night_count,
+        weeknd_name,   max_weeknd,
+        novelist_name, longest_msg.len,
+    });
 }
 
 pub fn main(init: std.process.Init) !void {
