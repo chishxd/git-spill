@@ -76,14 +76,11 @@ fn parseGitCommits(allocator: std.mem.Allocator, raw_logs: []const u8) ![]Commit
     return try commit_list.toOwnedSlice(allocator);
 }
 
-//Crafting Achievements
-fn spill(allocator: std.mem.Allocator, commits: []const Commit) !void {
-    std.debug.print("Spilled on total {d} commits.\n", .{commits.len});
-
+fn createAuthorHashMap(allocator: std.mem.Allocator, commits: []const Commit) !std.StringHashMap(AuthorStats) {
     var author_map: std.StringHashMap(AuthorStats) = .init(allocator);
-    defer author_map.deinit();
+    errdefer author_map.deinit();
 
-    if (commits.len == 0) return;
+    if (commits.len == 0) return author_map;
 
     for (commits) |commit| {
         const epoch_seconds = std.time.epoch.EpochSeconds{ .secs = @intCast(commit.timestamp) };
@@ -116,6 +113,11 @@ fn spill(allocator: std.mem.Allocator, commits: []const Commit) !void {
         }
     }
 
+    return author_map;
+}
+
+//Crafting Achievements
+fn spill(author_map: std.StringHashMap(AuthorStats)) !void {
     // We will evalute the hashmap now.. yeah ik I should refactor it.. But atleast I could get something working right now..
     // refactoring zig is less painful than Rust
 
@@ -171,5 +173,7 @@ pub fn main(init: std.process.Init) !void {
     const commits = try parseGitCommits(alloc, raw_logs);
     defer alloc.free(commits);
 
-    try spill(alloc, commits);
+    var author_map = try createAuthorHashMap(alloc, commits);
+    defer author_map.deinit();
+    try spill(author_map);
 }
