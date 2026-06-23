@@ -1,0 +1,19 @@
+steps:
+  - name: build
+    image: ziglings/ziglang:latest
+    pull: true
+    commands:
+      - zig build -Doptimize=ReleaseSafe
+    when:
+      event: tag
+
+  - name: publish
+    image: woodpeckerci/plugin-release
+    settings:
+      api-key:
+        from-secret: codeberg-api
+      files:
+        - zig-out/bin/git-spill
+      title: ${CI_COMMIT_TAG}
+    when:
+      event: tag
